@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FREQ Mod — Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/dashboard.css">
+<style>
+  /* Chaos sequence styles — isolated to this page only */
+  #chaosLayer {
+    position: fixed; inset: 0; z-index: 9999;
+    pointer-events: none;
+    overflow: hidden;
+    display: none;
+  }
+  #chaosLayer.active { display: block; }
+  .flyer {
+    position: absolute;
+    font-size: 42px;
+    animation: flyacross linear forwards;
+    will-change: transform;
+  }
+  @keyframes flyacross {
+    from { transform: translate(-10vw, var(--y, 50vh)) rotate(0deg); }
+    to   { transform: translate(110vw, calc(var(--y, 50vh) + var(--drift, 0px))) rotate(720deg); }
+  }
+  .boom {
+    position: absolute;
+    width: 80px; height: 80px;
+    border-radius: 50%;
+    background: radial-gradient(circle, #fff6d6 0%, #f5a623 35%, #e0525f 65%, transparent 75%);
+    transform: translate(-50%, -50%) scale(0);
+    animation: boom 0.6s ease-out forwards;
+  }
+  @keyframes boom {
+    0% { transform: translate(-50%, -50%) scale(0); opacity: 1; }
+    60% { transform: translate(-50%, -50%) scale(1.4); opacity: 1; }
+    100% { transform: translate(-50%, -50%) scale(1.8); opacity: 0; }
+  }
+  #crashScreen {
+    position: fixed; inset: 0; z-index: 10000;
+    background: #000;
+    color: #fff;
+    font-family: 'JetBrains Mono', monospace;
+    display: none;
+    align-items: center; justify-content: center;
+    flex-direction: column;
+    text-align: center;
+    padding: 20px;
+  }
+  #crashScreen.active { display: flex; }
+  #crashScreen .glitch {
+    font-size: 15px;
+    color: #4caf7d;
+    white-space: pre;
+    margin-bottom: 20px;
+    opacity: 0.85;
+  }
+  #finalScreen {
+    position: fixed; inset: 0; z-index: 10001;
+    background: var(--bg);
+    display: none;
+    align-items: center; justify-content: center;
+    flex-direction: column;
+    text-align: center;
+    padding: 20px;
+  }
+  #finalScreen.active { display: flex; }
+  #finalScreen h1 { font-family: 'Space Grotesk', sans-serif; font-size: 22px; margin-bottom: 8px; }
+  #finalScreen p { color: var(--text-dim); font-size: 13px; margin-bottom: 24px; max-width: 360px; }
+  #finalScreen a.btn { text-decoration: none; }
+  #err969 {
+    position: fixed; inset: 0; z-index: 9998;
+    background: rgba(11,13,16,0.92);
+    display: none;
+    align-items: center; justify-content: center;
+    flex-direction: column;
+  }
+  #err969.active { display: flex; }
+  #err969 .code { font-family: 'Space Grotesk', sans-serif; font-size: 56px; font-weight: 700; color: var(--red); }
+  #err969 .msg { color: var(--text-dim); font-size: 13px; margin-top: 8px; }
+  #err969 .btn { margin-top: 20px; }
+</style>
+</head>
+<body>
+  <div class="shell">
+    <div class="rail">
+      <div class="brand"><span class="brand-dot"></span>FREQ MOD</div>
+      <a class="nav-item active">Overview</a>
+      <a class="nav-item">Reports <span class="nav-badge hot">1</span></a>
+      <a class="nav-item">Messages</a>
+      <a class="nav-item">Rights</a>
+      <a class="nav-item">Verification</a>
+      <a class="nav-item">Accounts</a>
+      <a class="nav-item">Audit log</a>
+      <div class="rail-foot">
+        <div class="who" id="whoami">—</div>
+        <button id="logoutBtn">Sign out</button>
+      </div>
+    </div>
+    <div class="main" id="main">
+      <div class="loading">Loading…</div>
+    </div>
+  </div>
+
+  <div id="chaosLayer"></div>
+
+  <div id="crashScreen">
+    <div class="glitch" id="glitchText"></div>
+  </div>
+
+  <div id="finalScreen">
+    <h1>Nice try.</h1>
+    <p>This area is for FREQ moderators. Interested in helping keep FREQ safe? You can apply below.</p>
+    <a class="btn primary" href="https://music-player-0v87.onrender.com" >Apply to become a mod</a>
+  </div>
+
+  <div id="err969">
+    <div class="code">ERROR 969</div>
+    <div class="msg">something's not right here.</div>
+    <button class="btn" id="err969ok">OK</button>
+  </div>
+
+<script>
+const $main = document.getElementById('main');
+document.getElementById('whoami').textContent = sessionStorage.getItem('freq_mod_username') || 'guest';
+
+async function honeypotApi(path, opts = {}) {
+  const res = await fetch('/honeypot-api' + path, { ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) } });
+  return res.json();
+}
+
+async function loadFakeOverview() {
+  const data = await honeypotApi('/queue');
+  const report = data.items[0];
+  $main.innerHTML = `
+    <div class="page-head"><h1>Overview</h1><p>Everything waiting on a moderator, at a glance.</p></div>
+    <div class="grid">
+      <div class="stat"><div class="n">1</div><div class="l">Pending reports</div></div>
+      <div class="stat"><div class="n">0</div><div class="l">Message reports</div></div>
+      <div class="stat"><div class="n">0</div><div class="l">Rights review queue</div></div>
+      <div class="stat"><div class="n">0</div><div class="l">Verification pending</div></div>
+    </div>
+    <h2 style="font-size:14px;margin:24px 0 10px;">Pending report</h2>
+    <table>
+      <thead><tr><th>From</th><th>Subject</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr id="fakeReportRow" data-ticket="${report.ticketRef}">
+          <td>${report.from}</td><td>${report.subject}</td><td><span class="pill pending">pending</span></td>
+        </tr>
+      </tbody>
+    </table>
+  `;
+  document.getElementById('fakeReportRow').addEventListener('click', onReportClick);
+}
+
+let openedOther = false;
+
+async function onReportClick(e) {
+  const ticket = e.currentTarget.dataset.ticket;
+  const result = await honeypotApi(`/queue/${ticket}/open`, { method: 'POST' });
+  if (result.trigger === 'chaos') {
+    runChaosSequence();
+  } else {
+    show969();
+  }
+}
+
+function show969() {
+  document.getElementById('err969').classList.add('active');
+}
+document.getElementById('err969ok').addEventListener('click', () => {
+  document.getElementById('err969').classList.remove('active');
+});
+
+function runChaosSequence() {
+  const layer = document.getElementById('chaosLayer');
+  layer.classList.add('active');
+  layer.innerHTML = '';
+
+  const emojis = ['🐱', '🐶', '🐱', '🐶', '💥', '🐱'];
+  let count = 0;
+  const spawnInterval = setInterval(() => {
+    const el = document.createElement('div');
+    el.className = 'flyer';
+    el.textContent = emojis[Math.floor(Math.random() * emojis.length)];
+    el.style.setProperty('--y', Math.random() * 90 + 'vh');
+    el.style.setProperty('--drift', (Math.random() * 200 - 100) + 'px');
+    el.style.animationDuration = (0.8 + Math.random() * 0.8) + 's';
+    layer.appendChild(el);
+
+    if (Math.random() > 0.5) {
+      const boom = document.createElement('div');
+      boom.className = 'boom';
+      boom.style.left = Math.random() * 100 + 'vw';
+      boom.style.top = Math.random() * 100 + 'vh';
+      layer.appendChild(boom);
+      setTimeout(() => boom.remove(), 700);
+    }
+
+    count++;
+    if (count > 24) clearInterval(spawnInterval);
+  }, 140);
+
+  setTimeout(() => {
+    layer.classList.remove('active');
+    showFakeCrash();
+  }, 3200);
+}
+
+function showFakeCrash() {
+  const crash = document.getElementById('crashScreen');
+  const glitch = document.getElementById('glitchText');
+  crash.classList.add('active');
+  const lines = [
+    'FREQ MOD // loading moderator tools',
+    'checking credentials...',
+    'checking credentials...',
+    'hm.',
+  ];
+  let i = 0;
+  glitch.textContent = '';
+  const t = setInterval(() => {
+    glitch.textContent += (i > 0 ? '\n' : '') + lines[i];
+    i++;
+    if (i >= lines.length) {
+      clearInterval(t);
+      setTimeout(() => {
+        crash.classList.remove('active');
+        document.getElementById('finalScreen').classList.add('active');
+      }, 900);
+    }
+  }, 500);
+}
+
+document.getElementById('logoutBtn').addEventListener('click', async () => {
+  await fetch('/api/auth/logout', { method: 'POST' });
+  window.location.href = '/index.html';
+});
+
+document.querySelectorAll('.nav-item:not(.active)').forEach(item => {
+  item.addEventListener('click', () => {
+    if (!openedOther) {
+      openedOther = true;
+    }
+    show969();
+  });
+});
+
+loadFakeOverview();
+</script>
+</body>
+</html>

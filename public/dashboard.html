@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FREQ Mod — Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/dashboard.css">
+</head>
+<body>
+  <div class="shell">
+    <div class="rail">
+      <div class="brand"><span class="brand-dot"></span>FREQ MOD</div>
+      <a class="nav-item active" data-view="overview">Overview <span class="nav-badge" id="badge-overview"></span></a>
+      <a class="nav-item" data-view="reports">Reports <span class="nav-badge" id="badge-reports"></span></a>
+      <a class="nav-item" data-view="messages">Messages <span class="nav-badge" id="badge-messages"></span></a>
+      <a class="nav-item" data-view="rights">Rights <span class="nav-badge" id="badge-rights"></span></a>
+      <a class="nav-item" data-view="verification">Verification <span class="nav-badge" id="badge-verification"></span></a>
+      <a class="nav-item" data-view="accounts">Accounts</a>
+      <a class="nav-item" data-view="audit">Audit log</a>
+      <div class="rail-foot">
+        <div class="who" id="whoami">—</div>
+        <div id="roles" style="color:var(--text-dim);"></div>
+        <button id="logoutBtn">Sign out</button>
+      </div>
+    </div>
+    <div class="main" id="main">
+      <div class="loading">Loading…</div>
+    </div>
+  </div>
+
+<script>
+const $main = document.getElementById('main');
+let CURRENT = 'overview';
+
+async function api(path, opts = {}) {
+  const res = await fetch('/mod-api' + path, {
+    ...opts,
+    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+  });
+  if (res.status === 401 || res.status === 403) {
+    window.location.href = '/index.html';
+    throw new Error('unauthorized');
+  }
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Request failed');
+  return data;
+}
+
+function pill(status) {
+  const s = (status || '').toLowerCase();
+  return `<span class="pill ${s}">${status}</span>`;
+}
+
+function fmtDate(s) {
+  if (!s) return '—';
+  const d = new Date(s);
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ' +
+         d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+}
+
+async function loadOverview() {
+  const data = await api('/overview');
+  document.getElementById('whoami').textContent = data.mod.username;
+  document.getElementById('roles').textContent = data.mod.roles.join(', ');
+
+  const c = data.counts;
+  document.getElementById('badge-reports').textContent = c.pendingReports || '';
+  document.getElementById('badge-reports').classList.toggle('hot', c.pendingReports > 0);
+  document.getElementById('badge-messages').textContent = c.pendingMessageReports || '';
+  document.getElementById('badge-messages').classList.toggle('hot', c.pendingMessageReports > 0);
+  document.getElementById('badge-rights').textContent = c.rightsAwaitingReview || '';
+  document.getElementById('badge-rights').classList.toggle('hot', c.rightsAwaitingReview > 0);
+  document.getElementById('badge-verification').textContent = c.verificationPending || '';
+  document.getElementById('badge-verification').classList.toggle('hot', c.verificationPending > 0);
+
+  $main.innerHTML = `
+    <div class="page-head"><h1>Overview</h1><p>Everything waiting on a moderator, at a glance.</p></div>
+    <div class="grid">
+      <div class="stat"><div class="n">${c.pendingReports}</div><div class="l">Pending reports</div></div>
+      <div class="stat"><div class="n">${c.pendingMessageReports}</div><div class="l">Message reports</div></div>
+      <div class="stat"><div class="n">${c.rightsAwaitingReview}</div><div class="l">Rights review queue</div></div>
+      <div class="stat"><div class="n">${c.verificationPending}</div><div class="l">Verification pending</div></div>
+      <div class="stat"><div class="n">${c.activeRestrictions}</div><div class="l">Active restrictions</div></div>
+    </div>
+  `;
+}
+
+async function loadReports() {
+  const data = await api('/reports');
+  $main.innerHTML = `<div class="page-head"><h1>Reports</h1><p>Content reports awaiting review.</p></div>` +
+    (data.items.length ? `<table><thead><tr><th>Target</th><th>Reason</th><th>Status</th><th>Reported</th></tr></thead><tbody>
+      ${data.items.map(r => `<tr data-id="${r.id}"><td>${r.target_type}: ${r.target_id}</td><td>${r.reason || '—'}</td><td>${pill(r.status)}</td><td>${fmtDate(r.created_at)}</td></tr>`).join('')}
+    </tbody></table>` : `<div class="empty">No pending reports.</div>`);
+
+  $main.querySelectorAll('tr[data-id]').forEach(row => {
+    row.addEventListener('click', async () => {
+      const id = row.dataset.id;
+      const outcome = confirm('Action this report? OK = actioned, Cancel = dismiss') ? 'actioned' : 'dismissed';
+      await api(`/reports/${id}/resolve`, { method: 'POST', body: JSON.stringify({ outcome, note: 'Resolved via mod site' }) });
+      loadReports();
+    });
+  });
+}
+
+async function loadMessages() {
+  const data = await api('/messages/reports');
+  $main.innerHTML = `<div class="page-head"><h1>Messages</h1><p>Reported DMs and conversations.</p></div>` +
+    (data.items.length ? `<table><thead><tr><th>Reported user</th><th>Category</th><th>Status</th><th>Reported</th></tr></thead><tbody>
+      ${data.items.map(r => `<tr data-id="${r.id}" data-target="${r.reported_username}"><td>${r.reported_username}</td><td>${r.category || '—'}</td><td>${pill(r.status)}</td><td>${fmtDate(r.created_at)}</td></tr>`).join('')}
+    </tbody></table>` : `<div class="empty">No pending message reports.</div>`);
+
+  $main.querySelectorAll('tr[data-id]').forEach(row => {
+    row.addEventListener('click', async () => {
+      const id = row.dataset.id;
+      const action = prompt('Action: dismiss / warn / mute / restrict_dms / ban', 'dismiss');
+      if (!action) return;
+      await api(`/messages/reports/${id}/action`, { method: 'POST', body: JSON.stringify({ action, targetUsername: row.dataset.target, reason: 'Resolved via mod site' }) });
+      loadMessages();
+    });
+  });
+}
+
+async function loadRights() {
+  const data = await api('/rights/queue');
+  $main.innerHTML = `<div class="page-head"><h1>Rights review</h1><p>Fingerprint / AcoustID holds awaiting a decision.</p></div>` +
+    (data.items.length ? `<table><thead><tr><th>Owner</th><th>Status</th><th>Fingerprint</th><th>AcoustID</th><th>Submitted</th></tr></thead><tbody>
+      ${data.items.map(r => `<tr data-id="${r.id}"><td>${r.owner}</td><td>${pill(r.status)}</td><td>${r.fingerprint_status || '—'}</td><td>${r.acoustid_status || '—'}${r.acoustid_match_score ? ' (' + Math.round(r.acoustid_match_score * 100) + '%)' : ''}</td><td>${fmtDate(r.created_at)}</td></tr>`).join('')}
+    </tbody></table>` : `<div class="empty">Queue is clear.</div>`);
+
+  $main.querySelectorAll('tr[data-id]').forEach(row => {
+    row.addEventListener('click', async () => {
+      const id = row.dataset.id;
+      const decision = prompt('Decision: approved / rejected / blocked', 'approved');
+      if (!['approved', 'rejected', 'blocked'].includes(decision)) return;
+      const note = prompt('Note (optional)') || '';
+      await api(`/rights/${id}/decide`, { method: 'POST', body: JSON.stringify({ decision, note }) });
+      loadRights();
+    });
+  });
+}
+
+async function loadVerification() {
+  const data = await api('/verification/queue');
+  $main.innerHTML = `<div class="page-head"><h1>Verification</h1><p>Artist verification requests.</p></div>` +
+    (data.items.length ? `<table><thead><tr><th>Applicant</th><th>Stage name</th><th>Risk</th><th>Status</th><th>Submitted</th></tr></thead><tbody>
+      ${data.items.map(r => `<tr data-id="${r.id}"><td>${r.applicant_username}</td><td>${r.stage_name || '—'}</td><td>${r.risk_score ?? '—'}</td><td>${pill(r.status)}</td><td>${fmtDate(r.created_at)}</td></tr>`).join('')}
+    </tbody></table>` : `<div class="empty">No pending verification requests.</div>`);
+
+  $main.querySelectorAll('tr[data-id]').forEach(row => {
+    row.addEventListener('click', async () => {
+      const id = row.dataset.id;
+      const decision = prompt('Decision: approved / rejected', 'approved');
+      if (!['approved', 'rejected'].includes(decision)) return;
+      const reason = prompt('Reason (optional)') || '';
+      await api(`/verification/${id}/decide`, { method: 'POST', body: JSON.stringify({ decision, reason }) });
+      loadVerification();
+    });
+  });
+}
+
+async function loadAccounts() {
+  $main.innerHTML = `
+    <div class="page-head"><h1>Accounts</h1><p>Search a user and manage restrictions.</p></div>
+    <input id="acctSearch" placeholder="Search username…" style="width:280px;padding:8px 10px;background:var(--panel-2);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:inherit;font-size:12.5px;margin-bottom:16px;" />
+    <div id="acctResults"></div>
+  `;
+  const input = document.getElementById('acctSearch');
+  let t;
+  input.addEventListener('input', () => {
+    clearTimeout(t);
+    t = setTimeout(async () => {
+      if (!input.value.trim()) { document.getElementById('acctResults').innerHTML = ''; return; }
+      const data = await api('/accounts/search?q=' + encodeURIComponent(input.value.trim()));
+      document.getElementById('acctResults').innerHTML = data.items.length
+        ? `<table><thead><tr><th>Username</th><th>Email</th><th>Flags</th></tr></thead><tbody>
+            ${data.items.map(a => `<tr data-u="${a.username}"><td>${a.username}</td><td>${a.email || '—'}</td><td>${a.is_banned ? pill('blocked') : ''} ${a.is_premium ? 'premium' : ''}</td></tr>`).join('')}
+          </tbody></table>`
+        : `<div class="empty">No matches.</div>`;
+      document.querySelectorAll('#acctResults tr[data-u]').forEach(row => {
+        row.addEventListener('click', async () => {
+          const username = row.dataset.u;
+          const severity = prompt('Restriction severity (e.g. warning / suspension / full):');
+          if (!severity) return;
+          const reason = prompt('Reason:');
+          if (!reason) return;
+          await api(`/accounts/${username}/restrict`, { method: 'POST', body: JSON.stringify({ severity, reason }) });
+          alert('Restriction applied.');
+        });
+      });
+    }, 300);
+  });
+}
+
+async function loadAudit() {
+  const data = await api('/audit');
+  $main.innerHTML = `<div class="page-head"><h1>Audit log</h1><p>Every moderator action, in order.</p></div>` +
+    (data.items.length ? `<table><thead><tr><th>Actor</th><th>Action</th><th>Resource</th><th>When</th></tr></thead><tbody>
+      ${data.items.map(a => `<tr><td>${a.actor_username}</td><td>${a.action}</td><td>${a.resource_type}${a.resource_id ? ': ' + a.resource_id : ''}</td><td>${fmtDate(a.created_at)}</td></tr>`).join('')}
+    </tbody></table>` : `<div class="empty">No actions logged yet.</div>`);
+}
+
+const LOADERS = { overview: loadOverview, reports: loadReports, messages: loadMessages, rights: loadRights, verification: loadVerification, accounts: loadAccounts, audit: loadAudit };
+
+document.querySelectorAll('.nav-item[data-view]').forEach(item => {
+  item.addEventListener('click', () => {
+    document.querySelectorAll('.nav-item').forEach(i => i.classList.remove('active'));
+    item.classList.add('active');
+    CURRENT = item.dataset.view;
+    $main.innerHTML = '<div class="loading">Loading…</div>';
+    LOADERS[CURRENT]().catch(e => {
+      $main.innerHTML = `<div class="empty">Error: ${e.message}</div>`;
+    });
+  });
+});
+
+document.getElementById('logoutBtn').addEventListener('click', async () => {
+  await fetch('/api/auth/logout', { method: 'POST' });
+  window.location.href = '/index.html';
+});
+
+loadOverview().catch(e => {
+  $main.innerHTML = `<div class="empty">Error: ${e.message}</div>`;
+});
+</script>
+</body>
+</html>

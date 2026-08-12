@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FREQ Mod</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0b0d10;
+    --panel: #151a20;
+    --panel-2: #1c232b;
+    --border: #262e38;
+    --text: #e6eaf0;
+    --text-dim: #8a97a8;
+    --blue: #5b8def;
+    --amber: #e8a33d;
+    --red: #e0525f;
+    --green: #4caf7d;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg);
+    background-image:
+      radial-gradient(circle at 20% 20%, rgba(91,141,239,0.06), transparent 40%),
+      radial-gradient(circle at 80% 80%, rgba(91,141,239,0.04), transparent 40%);
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--text);
+  }
+  .card {
+    width: 380px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 36px 32px;
+  }
+  .mark {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 6px;
+  }
+  .mark-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--blue);
+    box-shadow: 0 0 12px rgba(91,141,239,0.7);
+  }
+  h1 {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 20px;
+    font-weight: 600;
+    margin: 0 0 4px;
+    letter-spacing: -0.01em;
+  }
+  .sub {
+    color: var(--text-dim);
+    font-size: 12.5px;
+    margin: 0 0 28px;
+  }
+  label {
+    display: block;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-dim);
+    margin-bottom: 6px;
+  }
+  .field { margin-bottom: 16px; }
+  input {
+    width: 100%;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13.5px;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  input:focus { border-color: var(--blue); }
+  button {
+    width: 100%;
+    margin-top: 8px;
+    background: var(--blue);
+    color: #0b0d10;
+    border: none;
+    border-radius: 6px;
+    padding: 11px;
+    font-family: 'Space Grotesk', sans-serif;
+    font-weight: 600;
+    font-size: 13.5px;
+    cursor: pointer;
+    transition: filter 0.15s;
+  }
+  button:hover { filter: brightness(1.1); }
+  button:disabled { opacity: 0.6; cursor: default; }
+  .err {
+    background: rgba(224,82,95,0.1);
+    border: 1px solid rgba(224,82,95,0.3);
+    color: var(--red);
+    font-size: 12.5px;
+    padding: 9px 11px;
+    border-radius: 6px;
+    margin-bottom: 16px;
+    display: none;
+  }
+  .foot {
+    margin-top: 22px;
+    font-size: 11px;
+    color: var(--text-dim);
+    text-align: center;
+    line-height: 1.6;
+  }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="mark"><span class="mark-dot"></span><span style="font-size:11px;letter-spacing:0.1em;color:var(--text-dim);">FREQ</span></div>
+    <h1>Moderator sign in</h1>
+    <p class="sub">Use your normal FREQ account credentials.</p>
+    <div class="err" id="err"></div>
+    <form id="loginForm">
+      <div class="field">
+        <label for="username">Username</label>
+        <input id="username" name="username" autocomplete="username" required />
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required />
+      </div>
+      <button type="submit" id="submitBtn">Sign in</button>
+    </form>
+    <p class="foot">This is a moderator-only tool for FREQ.<br>Sign-in uses your existing FREQ account.</p>
+  </div>
+
+  <script>
+    const form = document.getElementById('loginForm');
+    const err = document.getElementById('err');
+    const btn = document.getElementById('submitBtn');
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      err.style.display = 'none';
+      btn.disabled = true;
+      btn.textContent = 'Signing in…';
+
+      const username = document.getElementById('username').value.trim();
+      const password = document.getElementById('password').value;
+
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password }),
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+          err.textContent = data.error || 'Sign in failed.';
+          err.style.display = 'block';
+          btn.disabled = false;
+          btn.textContent = 'Sign in';
+          return;
+        }
+
+        // Route client-side based on isMod. Note: this is a UX routing
+        // decision only. If isMod is false, no real data was ever sent —
+        // the honeypot page fetches its own fabricated fixtures from
+        // /honeypot-api/*, it does not receive anything from this response.
+        if (data.isMod) {
+          sessionStorage.setItem('freq_mod_username', data.username);
+          window.location.href = '/dashboard.html';
+        } else {
+          window.location.href = '/honeypot.html';
+        }
+      } catch (e2) {
+        err.textContent = 'Network error. Try again.';
+        err.style.display = 'block';
+        btn.disabled = false;
+        btn.textContent = 'Sign in';
+      }
+    });
+  </script>
+</body>
+</html>
